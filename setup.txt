@@ -1,0 +1,37 @@
+SRI SELVA MURUGAN FINANCE — CLOUD SETUP
+
+This is a cloud-connected starter website. It will sync across phones only after you connect it to your own Supabase project and host the folder.
+
+1) Create a Supabase project at https://supabase.com/ and sign in with Google.
+2) In Supabase, open SQL Editor -> New query. Paste all of database.sql and click Run.
+3) Open Project Settings -> API. Copy the Project URL and the anon/public key.
+4) Open index.html in a text editor. Replace:
+   PASTE_SUPABASE_PROJECT_URL_HERE with your Project URL
+   PASTE_SUPABASE_ANON_PUBLIC_KEY_HERE with the anon/public key
+   Never put a service_role/secret key in this website.
+5) In Supabase Authentication -> Sign In / Providers, keep Email enabled. Phone is not used and can stay disabled.
+   If "Confirm email" is on, new users must open a link sent by email before they can log in. Supabase's built-in email service is limited and is meant for testing, so set up custom SMTP in the Authentication email settings before real use.
+6) Host index.html on a static host that serves HTTPS (for example Netlify or Vercel). Upload the edited index.html as the site.
+7) Add your deployed site's URL to Supabase Authentication -> URL Configuration (Site URL and Redirect URLs). The confirmation email link opens this address.
+8) Open the HTTPS site, create an account with your email address and password, confirm the email if asked, then log in. Use the same account on other devices to access the same cloud data.
+
+IF LOGIN WORKS BUT YOU SEE "permission denied for table ..."
+Run this in the Supabase SQL Editor. It changes permissions only, not data. Row Level Security still limits each user to their own rows.
+   grant select, insert, update, delete on public.owners, public.customers, public.emis, public.payments to authenticated;
+
+IF YOU SAVED DATA UNDER AN OLD MOBILE NUMBER ACCOUNT
+Records belong to the account that created them, so a new email account starts empty. The old records are not deleted. To move them, create and confirm the email account, take a backup, copy both user IDs from Authentication -> Users, then run this in the SQL Editor with the IDs filled in:
+   begin;
+   update public.owners    set user_id = 'NEW_USER_ID' where user_id = 'OLD_USER_ID';
+   update public.customers set user_id = 'NEW_USER_ID' where user_id = 'OLD_USER_ID';
+   update public.emis      set user_id = 'NEW_USER_ID' where user_id = 'OLD_USER_ID';
+   update public.payments  set user_id = 'NEW_USER_ID' where user_id = 'OLD_USER_ID';
+   commit;
+Do not delete the old user before moving the records: deleting a user also deletes that user's records.
+
+IMPORTANT
+- This is a starter application, not audited financial software.
+- Do not enter real customer financial data until you test permissions, backups, access recovery, and calculations.
+- The current interest logic charges monthly interest for each elapsed due-date cycle; it does not automatically record interest payments as settled. Payment allocation (principal vs interest vs penalty), loan closure, partial payments, edits/deletions and audit logs should be reviewed before real-world use.
+- Review applicable lending, privacy, tax and consumer-protection laws in your area.
+- Keep your password private. The anon/public key is designed for browser use only when Row Level Security is correctly enabled; never share the service-role key.
