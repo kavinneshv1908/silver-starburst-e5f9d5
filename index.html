@@ -71,8 +71,118 @@ function printReceipt(id){let p=payments.find(x=>x.id===id),w=window.open('','_b
 // Picks up payments saved on other devices. Runs only while the Dashboard is on screen, so it never resets a form in use.
 // The session check matters: signed-out requests return no rows, which would wrongly show ₹0.
 async function refreshDashboard(){let u=user,showing=()=>user===u&&!$('dashboard').classList.contains('hidden');if(!u||refreshing||document.hidden||!showing())return;refreshing=true;try{let {data}=await sb.auth.getSession();if(data.session?.user.id!==u.id)throw new Error('Session ended');await fetchAll(showing)}catch(e){console.warn('Refresh failed:',e.message);loadFailed=true}finally{refreshing=false;if(showing())render()}}
-// Pending = principal + interest + penalty - paid, per customer, never below zero (same as Outstanding in Customers).
-function pendingTotals(){let paidBy={};payments.forEach(p=>paidBy[p.customer_id]=(paidBy[p.customer_id]||0)+Number(p.amount));let blank=()=>({count:0,principal:0,interest:0,penalty:0,paid:0,excess:0,pending:0}),t={Flat:blank(),Personal:blank()};customers.forEach(c=>{let a=calc(c),paid=paidBy[c.id]||0,g=t[c.loan_type];g.count++;g.principal+=Number(c.principal);g.interest+=a.interest;g.penalty+=a.penalty;g.paid+=paid;g.excess+=Math.max(0,paid-a.total);g.pending+=Math.max(0,a.total-paid)});return t}
+function pendingTotals(){
+  let paidBy={};
+
+  payments.forEach(p=>{
+    paidBy[p.customer_id]=
+      (paidBy[p.customer_id]||0)+Number(p.amount);
+  });
+
+  let blank=()=>({
+    count:0,
+    principal:0,
+    interest:0,
+    interestPending:0,
+    penalty:0,
+    paid:0,
+    excess:0,
+    pending:0
+  });
+
+  let t={
+    Flat:blank(),
+    Personal:blank()
+  };
+
+  customers.forEach(c=>{
+    let a=calc(c);
+    let paid=paidBy[c.id]||0;
+    let g=t[c.loan_type];
+
+    if(!g)return;
+
+    let interest=Number(a.interest)||0;
+    let principal=Number(c.principal)||0;
+    let penalty=Number(a.penalty)||0;
+
+    g.count++;
+    g.principal+=principal;
+    g.interest+=interest;
+    g.interestPending+=Math.max(0,interest-paid);
+    g.penalty+=penalty;
+    g.paid+=paid;
+    g.excess+=Math.max(0,paid-a.total);
+    g.pending+=Math.max(0,a.total-paid);
+  });
+
+  return t;
+}
+
+function renderPending(){
+  let t=pendingTotals();
+  let show=n=>loadedAt?money(n):'—';
+
+  let when=loadedAt?.toLocaleString('en-IN',{
+    day:'numeric',
+    month:'short',
+    hour:'numeric',
+    minute:'2-digit'
+  });
+
+  let status=loadFailed
+    ? 'Could not get latest amounts / தொகையைப் பெற முடியவில்லை'
+    : 'Updated / புதுப்பிக்கப்பட்டது: '+when;
+
+  let totalPending=t.Flat.pending+t.Personal.pending;
+  let totalInterest=t.Flat.interestPending+t.Personal.interestPending;
+
+  let card=(title,g)=>`
+    <div class="card">
+      <h3>${title}</h3>
+      <div class="stat">${show(g.pending)}</div>
+      <dl>
+        <div><dt>Customers / வாடிக்கையாளர்கள்</dt>
+        <dd>${loadedAt?g.count:'—'}</dd></div>
+
+        <div><dt>Principal / அசல்</dt>
+        <dd>${show(g.principal)}</dd></div>
+
+        <div><dt>Total Interest / மொத்த வட்டி</dt>
+        <dd>${show(g.interest)}</dd></div>
+
+        <div><dt>Pending Interest / நிலுவை வட்டி</dt>
+        <dd>${show(g.interestPending)}</dd></div>
+
+        <div><dt>Penalty / அபராதம்</dt>
+        <dd>${show(g.penalty)}</dd></div>
+
+        <div><dt>Amount Paid / செலுத்தியது</dt>
+        <dd>${show(g.paid)}</dd></div>
+      </dl>
+    </div>`;
+
+  $('pending').innerHTML=`
+    <div class="card pending-total">
+      <h3>TOTAL PENDING AMOUNT / மொத்த நிலுவைத் தொகை</h3>
+      <div class="stat">${show(totalPending)}</div>
+      <div class="muted">${status}</div>
+    </div>
+
+    <div class="card pending-total">
+      <h3>OVERALL PENDING INTEREST / மொத்த நிலுவை வட்டி</h3>
+      <div class="stat">${show(totalInterest)}</div>
+      <div class="muted">
+        All Customers Combined / அனைத்து வாடிக்கையாளர்களின் நிலுவை வட்டி
+      </div>
+    </div>
+
+    <div class="pending-split">
+      ${card('Flat Loan Pending / Flat கடன் நிலுவை',t.Flat)}
+      ${card('Personal Loan Pending / Personal கடன் நிலுவை',t.Personal)}
+    </div>
+  `;
+}
 function renderPending(){let t=pendingTotals(),show=n=>loadedAt?money(n):'—',when=loadedAt?.toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
 let status=loadFailed?'Could not get the latest amounts. Check your internet connection or log in again. / சமீபத்திய தொகையைப் பெற முடியவில்லை.'+(when?' Showing amounts from '+when+'.':''):'Updated / புதுப்பிக்கப்பட்டது: '+when;
 let card=(title,g)=>`<div class="card"><h3>${title}</h3><div class="stat">${show(g.pending)}</div><dl>${[['Customers / வாடிக்கையாளர்கள்',loadedAt?g.count:'—'],['Principal / அசல்',show(g.principal)],['+ Due interest / வட்டி',show(g.interest)],['+ Due penalty / அபராதம்',show(g.penalty)],['− Amount paid / செலுத்தியது',show(g.paid)],...(g.excess>0?[['+ Overpaid, not deducted / கூடுதலாக செலுத்தியது',show(g.excess)]]:[])].map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></div>`;
