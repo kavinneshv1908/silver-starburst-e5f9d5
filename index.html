@@ -4,8 +4,14 @@
 <style>
 :root{--navy:#14243b;--gold:#d7a84b;--bg:#f3f6fb;--line:#e2e8f0}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#17243a;font:15px Arial,sans-serif}header{background:var(--navy);color:white;padding:16px 20px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}button{border:0;border-radius:8px;padding:10px 13px;background:var(--gold);font-weight:bold;cursor:pointer}.alt{background:#e8eef8;color:#1d4ed8}.danger{background:#fee2e2;color:#991b1b}.wrap{max-width:1200px;margin:auto;padding:15px}.card{background:white;border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}label{display:block;font-size:13px;margin:8px 0 4px;color:#526176}input,select{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px}nav{display:flex;gap:6px;flex-wrap:wrap;background:white;padding:10px;position:sticky;top:0}nav button{background:#e8eef8;color:#1d4ed8}nav button.active{background:#2563eb;color:white}.hidden{display:none!important}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.muted{color:#64748b;font-size:13px}.stat{font-size:22px;font-weight:bold;margin-top:7px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:650px}td,th{text-align:left;padding:9px;border-bottom:1px solid var(--line);font-size:13px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.total{font-weight:bold;color:#08785e}.status{font-size:12px;color:#d7a84b}.auth{max-width:500px;margin:5vh auto}.warn{background:#fff7ed;padding:12px;border-radius:8px;color:#92400e;font-size:13px}
 .auth input{font-size:16px}.auth .actions button{flex:1 1 180px}.auth button:disabled{opacity:.6;cursor:wait}.msg{margin-top:12px;padding:12px;border-radius:8px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}.msg.error{background:#fee2e2;color:#991b1b}.msg.success{background:#dcfce7;color:#166534}#who{overflow-wrap:anywhere}
-.pending-total{background:var(--navy);color:white;border-color:var(--navy)}.pending-total h3{margin:0;font-size:15px;color:#e8cc8d}.pending-total .stat{font-size:32px;overflow-wrap:anywhere}.pending-total .muted{color:#cbd5e1;margin-top:6px}.pending-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 12px}.pending-split h3{margin:0;font-size:15px}.pending-split dl{margin:12px 0 0}.pending-split dl div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}.pending-split dt{color:#526176}.pending-split dd{margin:0;white-space:nowrap}
-</style>
+.monthly-interest{border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0;background:white}
+.monthly-interest h3{margin-top:0}
+.monthly-interest .stats{margin:12px 0}
+.monthly-interest .stat{font-size:22px}
+.interest-paid{color:#08785e;font-weight:bold}
+.interest-partial{color:#b45309;font-weight:bold}
+.interest-pending{color:#b91c1c;font-weight:bold}
+.monthly-interest table{min-width:650px}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body>
 <header><div><b id="brand">SRI SELVA MURUGAN FINANCE</b><div style="color:#e8cc8d">நிதி மேலாண்மை</div></div><div id="session" class="hidden"><span id="who"></span> <button class="alt" onclick="logout()">Logout / வெளியேறு</button></div></header>
 <div id="auth" class="auth wrap"><div class="card"><h2>Login / உள்நுழைவு</h2><form id="authForm" novalidate onsubmit="login();return false"><label for="email">Email address / மின்னஞ்சல் முகவரி</label><input id="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false"><label for="password">Password / கடவுச்சொல்</label><input id="password" type="password" autocomplete="current-password"><div id="authMsg" class="msg hidden" role="alert"></div><div class="actions"><button type="submit">Login / உள்நுழை</button><button type="button" class="alt" onclick="signup()">Create account / கணக்கு உருவாக்கு</button></div></form><p class="muted">For first use, enter your email address and a password, then choose Create account. Use the same email address and password on other devices.<br>முதல் முறை பயன்படுத்தும்போது, மின்னஞ்சல் முகவரியையும் கடவுச்சொல்லையும் உள்ளிட்டு கணக்கை உருவாக்கவும். மற்ற சாதனங்களிலும் அதே விவரங்களைப் பயன்படுத்தவும்.</p></div><div class="warn">Before use, configure Supabase using the included SETUP.txt and run database.sql. Never share your password or secret service-role key.</div></div>
@@ -119,10 +125,77 @@ function pendingTotals(){
   return t;
 }
 
+
+function monthlyInterestReport(monthKey){
+  let today=new Date().toISOString().slice(0,10);
+  let rows=[];
+
+  customers.forEach(c=>{
+    if(!c.given_date || !Number(c.principal) || !Number(c.rate))return;
+
+    let due=c.due_date || dateAdd(c.given_date);
+    let monthlyAmount=Number(c.principal)*Number(c.rate)/100;
+    let installments=[];
+
+    while(due<=today && installments.length<600){
+      installments.push({
+        due,
+        amount:monthlyAmount,
+        paid:0
+      });
+      due=dateAdd(due);
+    }
+
+    let customerPayments=payments
+      .filter(p=>p.customer_id===c.id && p.paid_date)
+      .sort((a,b)=>a.paid_date.localeCompare(b.paid_date));
+
+    // Allocate payments to oldest due interest first.
+    customerPayments.forEach(p=>{
+      let remaining=Number(p.amount)||0;
+
+      installments.forEach(item=>{
+        if(item.due<=p.paid_date && remaining>0){
+          let balance=Math.max(0,item.amount-item.paid);
+          let allocated=Math.min(balance,remaining);
+          item.paid+=allocated;
+          remaining-=allocated;
+        }
+      });
+    });
+
+    installments.forEach(item=>{
+      if(item.due.slice(0,7)!==monthKey)return;
+
+      let pending=Math.max(0,item.amount-item.paid);
+      let status=pending<=0.01
+        ?'Paid'
+        :item.paid>0?'Partial':'Pending';
+
+      rows.push({
+        name:c.name,
+        type:c.loan_type,
+        due:item.due,
+        interest:item.amount,
+        paid:item.paid,
+        pending,
+        status
+      });
+    });
+  });
+
+  return {
+    rows,
+    due:rows.reduce((s,r)=>s+r.interest,0),
+    collected:rows.reduce((s,r)=>s+r.paid,0),
+    pending:rows.reduce((s,r)=>s+r.pending,0),
+    unpaid:rows.filter(r=>r.pending>0.01).length
+  };
+}
+
 function renderPending(){
   let t=pendingTotals();
   let show=n=>loadedAt?money(n):'—';
-
   let when=loadedAt?.toLocaleString('en-IN',{
     day:'numeric',
     month:'short',
@@ -131,11 +204,16 @@ function renderPending(){
   });
 
   let status=loadFailed
-    ? 'Could not get latest amounts / தொகையைப் பெற முடியவில்லை'
-    : 'Updated / புதுப்பிக்கப்பட்டது: '+when;
+    ?'Could not get latest amounts / தொகையைப் பெற முடியவில்லை'
+    :'Updated / புதுப்பிக்கப்பட்டது: '+when;
 
   let totalPending=t.Flat.pending+t.Personal.pending;
   let totalInterest=t.Flat.interestPending+t.Personal.interestPending;
+
+  let monthKey=$('monthlyInterestMonth')?.value ||
+    new Date().toISOString().slice(0,7);
+
+  let report=monthlyInterestReport(monthKey);
 
   let card=(title,g)=>`
     <div class="card">
@@ -144,19 +222,14 @@ function renderPending(){
       <dl>
         <div><dt>Customers / வாடிக்கையாளர்கள்</dt>
         <dd>${loadedAt?g.count:'—'}</dd></div>
-
         <div><dt>Principal / அசல்</dt>
         <dd>${show(g.principal)}</dd></div>
-
         <div><dt>Total Interest / மொத்த வட்டி</dt>
         <dd>${show(g.interest)}</dd></div>
-
         <div><dt>Pending Interest / நிலுவை வட்டி</dt>
         <dd>${show(g.interestPending)}</dd></div>
-
         <div><dt>Penalty / அபராதம்</dt>
         <dd>${show(g.penalty)}</dd></div>
-
         <div><dt>Amount Paid / செலுத்தியது</dt>
         <dd>${show(g.paid)}</dd></div>
       </dl>
@@ -172,21 +245,81 @@ function renderPending(){
     <div class="card pending-total">
       <h3>OVERALL PENDING INTEREST / மொத்த நிலுவை வட்டி</h3>
       <div class="stat">${show(totalInterest)}</div>
-      <div class="muted">
-        All Customers Combined / அனைத்து வாடிக்கையாளர்களின் நிலுவை வட்டி
-      </div>
+      <div class="muted">All Customers Combined</div>
     </div>
 
     <div class="pending-split">
       ${card('Flat Loan Pending / Flat கடன் நிலுவை',t.Flat)}
       ${card('Personal Loan Pending / Personal கடன் நிலுவை',t.Personal)}
     </div>
+
+    <div class="monthly-interest">
+      <h2>Monthly Interest Collection</h2>
+      <p class="muted">மாதாந்திர வட்டி வசூல் விவரம்</p>
+
+      <label>Select Month / மாதத்தைத் தேர்வு செய்க</label>
+      <input type="month" id="monthlyInterestMonth" value="${monthKey}"
+        onchange="renderPending()">
+
+      <div class="stats">
+        <div class="card">
+          <div class="muted">Interest Due / வரவேண்டிய வட்டி</div>
+          <div class="stat">${money(report.due)}</div>
+        </div>
+        <div class="card">
+          <div class="muted">Collected / வசூலான வட்டி</div>
+          <div class="stat interest-paid">${money(report.collected)}</div>
+        </div>
+        <div class="card">
+          <div class="muted">Interest Pending / நிலுவை வட்டி</div>
+          <div class="stat interest-pending">${money(report.pending)}</div>
+        </div>
+        <div class="card">
+          <div class="muted">Unpaid Customers / பணம் செலுத்தாதவர்கள்</div>
+          <div class="stat">${report.unpaid}</div>
+        </div>
+      </div>
+
+      <h3>Customer-wise Monthly Interest</h3>
+
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Customer</th>
+              <th>Loan Type</th>
+              <th>Due Date</th>
+              <th>Interest</th>
+              <th>Collected</th>
+              <th>Pending</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${report.rows.length ? report.rows.map(r=>`
+              <tr>
+                <td>${r.name}</td>
+                <td>${r.type}</td>
+                <td>${r.due}</td>
+                <td>${money(r.interest)}</td>
+                <td>${money(r.paid)}</td>
+                <td>${money(r.pending)}</td>
+                <td class="${r.status==='Paid'?'interest-paid':r.status==='Partial'?'interest-partial':'interest-pending'}">
+                  ${r.status}
+                </td>
+              </tr>
+            `).join('') : `
+              <tr>
+                <td colspan="7">No interest due for this month / இந்த மாதத்திற்கு வட்டி நிலுவை இல்லை.</td>
+              </tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
   `;
 }
-function render(){if(!user)return;renderPending();let principal=customers.reduce((s,c)=>s+Number(c.principal),0),ownerTotal=owners.reduce((s,o)=>s+Number(o.contribution),0),paid=payments.reduce((s,p)=>s+Number(p.amount),0);$('stats').innerHTML=[['Owners / உரிமையாளர்கள்',owners.length],['Customers / வாடிக்கையாளர்கள்',customers.length],['Owner principal',money(ownerTotal)],['Customer principal',money(principal)],['Payments received',money(paid)]].map(([a,b])=>`<div class="card"><div class="muted">${a}</div><div class="stat">${b}</div></div>`).join('');
-$('ownerRows').innerHTML=owners.map(o=>`<tr><td>${o.name}</td><td>${o.phone||''}</td><td>${money(o.contribution)}</td><td><button class="alt" onclick="editOwner('${o.id}')">Edit</button> <button class="danger" onclick="deleteRow('owners','${o.id}')">Delete</button></td></tr>`).join('');
-$('customerRows').innerHTML=customers.map(c=>{let a=calc(c),paidC=payments.filter(p=>p.customer_id===c.id).reduce((s,p)=>s+Number(p.amount),0);return `<tr><td>${c.name}<br>${c.phone||''}</td><td>${c.loan_type}</td><td>${money(c.principal)}</td><td>${c.given_date}</td><td>${c.due_date}</td><td>${money(a.interest)}</td><td>${money(a.penalty)} (${a.penaltyDays}d)</td><td>${money(Math.max(0,a.total-paidC))}</td><td><button class="alt" onclick="editCustomer('${c.id}')">Edit</button> <button class="danger" onclick="deleteRow('customers','${c.id}')">Delete</button></td></tr>`}).join('');
-let options='<option value="">Select customer</option>'+customers.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');$('emiCustomer').innerHTML=options;$('payCustomer').innerHTML=options;
+
 $('emiRows').innerHTML=emis.map(e=>`<tr><td>${customers.find(c=>c.id===e.customer_id)?.name||''}</td><td>${money(e.amount)}</td><td>${e.due_date}</td></tr>`).join('');
 $('receiptRows').innerHTML=payments.map(p=>`<tr><td>${p.id.slice(0,8)}</td><td>${p.paid_date}</td><td>${p.customer_name}</td><td>${money(p.amount)}</td><td><button onclick="printReceipt('${p.id}')">Print</button></td></tr>`).join('')}
 confirmReturn();document.addEventListener('visibilitychange',refreshDashboard);setInterval(refreshDashboard,60000);
